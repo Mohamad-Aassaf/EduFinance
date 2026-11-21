@@ -1,0 +1,39 @@
+# Build
+target/
+frontend/dist/
+node_modules/
+
+# Segredos e configuração local
+.env
+.env.*
+!.env.example
+!frontend/.env.development
+*.pem
+*.key
+
+# Backups e dumps
+*.bundle
+*.dump
+*.bak
+
+# Editores e sistema
+.vscode/
+.idea/
+*.iml
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+
+# Rascunhos e testes locais
+AULA-lp3/
+TESTE_IA/
+TESTE_BLOCK/
+query.sql
+system_overview.md
+/package-lock.json
+base-conhecimento/*.sql
+frontend/README.md
+docs/diagramas/*.py
+.claude/

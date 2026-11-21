@@ -1,0 +1,52 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: edufinance
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: root
+    volumes:
+      - db_data:/var/lib/postgresql/data
+      - ./eduFinance.sql:/docker-entrypoint-initdb.d/01-eduFinance.sql:ro
+      - ./docker/db/02-reset-sequences.sql:/docker-entrypoint-initdb.d/02-reset-sequences.sql:ro
+    ports:
+      # 5433 para não conflitar com um PostgreSQL local
+      - "5433:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d edufinance"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  backend:
+    build: .
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/edufinance
+      SPRING_DATASOURCE_USERNAME: postgres
+      SPRING_DATASOURCE_PASSWORD: root
+      # Ollama da máquina, visto de dentro do container
+      OLLAMA_NOTEBOOK_URL: http://host.docker.internal:11434
+      FINBOT_ADMIN_PASSWORD: ${FINBOT_ADMIN_PASSWORD:-}
+      BRAPI_TOKEN: ${BRAPI_TOKEN:-}
+      NEWS_API_KEY: ${NEWS_API_KEY:-}
+      OLLAMA_API_URL: ${OLLAMA_API_URL:-http://host.docker.internal:11434}
+    volumes:
+      - ./base-conhecimento:/app/base-conhecimento:ro
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "8080:8080"
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        VITE_API_URL: ${VITE_API_URL:-/}
+    depends_on:
+      - backend
+    ports:
+      - "5173:80"
+
+volumes:
+  db_data:
