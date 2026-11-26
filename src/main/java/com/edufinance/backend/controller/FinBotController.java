@@ -1,16 +1,16 @@
 package com.edufinance.backend.controller;
 
-import com.edufinance.backend.config.JwtUtil;
 import com.edufinance.backend.model.ChatMessage;
 import com.edufinance.backend.model.ChatSession;
 import com.edufinance.backend.model.Perfil;
-import com.edufinance.backend.repository.PerfilRepository;
 import com.edufinance.backend.service.FinBotService;
 import com.edufinance.backend.service.ReflexaoVendaService;
-import jakarta.servlet.http.HttpServletRequest;
+import com.edufinance.backend.service.UsuarioAtualService;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.util.List;
 import java.util.Map;
@@ -23,16 +23,10 @@ public class FinBotController {
     private FinBotService finBotService;
 
     @Autowired
-    private JwtUtil jwtUtil;
-
-    @Autowired
-    private PerfilRepository perfilRepository;
-
-    @Autowired
     private ReflexaoVendaService reflexaoVendaService;
 
     @Autowired
-    private com.edufinance.backend.service.UsuarioAtualService usuarioAtual;
+    private UsuarioAtualService usuarioAtual;
 
     @PostMapping("/reflexao-venda")
     public ResponseEntity<Map<String, Object>> reflexaoVenda(@RequestBody Map<String, Object> body) {
@@ -73,26 +67,39 @@ public class FinBotController {
         return ResponseEntity.ok(finBotService.checkStatus());
     }
 
+    /** Resposta inteira de uma vez. Com "temporary": true, nada é salvo no histórico. */
     @PostMapping("/chat")
-    public ResponseEntity<Map<String, Object>> chat(
-            @RequestBody Map<String, Object> body,
-            HttpServletRequest request) {
+    public ResponseEntity<Map<String, Object>> chat(@RequestBody Map<String, Object> body) {
+        return ResponseEntity.ok(finBotService.chat(preparar(body)));
+    }
 
-        Long userId = getUserIdFromRequest(request);
+    /** Resposta em pedaços (Server-Sent Events), conforme o modelo vai gerando. */
+    @PostMapping(value = "/chat/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    public SseEmitter chatStream(@RequestBody Map<String, Object> body) {
+        // Prepara antes de abrir o stream: sessão inválida ou mensagem vazia viram erro HTTP comum
+        FinBotService.Preparo preparo = preparar(body);
+        SseEmitter emitter = new SseEmitter(6L * 60 * 1000);
+        finBotService.chatStream(preparo, emitter);
+        return emitter;
+    }
 
-        Long sessionId = body.containsKey("sessionId") && body.get("sessionId") != null
-                ? Long.valueOf(body.get("sessionId").toString())
-                : null;
-        String model   = (String) body.get("model");
-        String message = (String) body.get("message");
-        String mode    = (String) body.get("mode");
+    private FinBotService.Preparo preparar(Map<String, Object> body) {
+        Perfil perfil = usuarioAtual.exigir();
+        Object sessao = body.get("sessionId");
+        Long sessionId = sessao != null ? Long.valueOf(sessao.toString()) : null;
+        return finBotService.preparar(perfil, sessionId,
+                (String) body.get("model"),
+                (String) body.get("message"),
+                (String) body.get("mode"),
+                Boolean.TRUE.equals(body.get("regenerate")),
+                Boolean.TRUE.equals(body.get("temporary")));
+    }
 
-        if (message == null || message.isBlank()) {
-            return ResponseEntity.badRequest().body(Map.of("error", "Mensagem não pode estar vazia."));
-        }
-
-        Map<String, Object> result = finBotService.chat(userId, sessionId, model, message, mode);
-        return ResponseEntity.ok(result);
+    @PostMapping("/messages/{messageId}/feedback")
+    public ResponseEntity<ChatMessage> feedback(@PathVariable Long messageId, @RequestBody Map<String, Object> body) {
+        Object valor = body.get("value");
+        Integer nota = valor == null ? null : Integer.valueOf(valor.toString());
+        return ResponseEntity.ok(finBotService.avaliar(messageId, usuarioAtual.exigir().getId(), nota));
     }
 
     @GetMapping("/knowledge")
@@ -101,32 +108,18 @@ public class FinBotController {
     }
 
     @GetMapping("/history")
-    public ResponseEntity<List<ChatSession>> getHistory(HttpServletRequest request) {
-        Long userId = getUserIdFromRequest(request);
-        return ResponseEntity.ok(finBotService.getSessionsForUser(userId));
+    public ResponseEntity<List<ChatSession>> getHistory() {
+        return ResponseEntity.ok(finBotService.getSessionsForUser(usuarioAtual.exigir().getId()));
     }
 
     @GetMapping("/history/{sessionId}/messages")
-    public ResponseEntity<List<ChatMessage>> getSessionMessages(
-            @PathVariable Long sessionId) {
-        return ResponseEntity.ok(finBotService.getMessagesForSession(sessionId));
+    public ResponseEntity<List<ChatMessage>> getSessionMessages(@PathVariable Long sessionId) {
+        return ResponseEntity.ok(finBotService.getMessagesForSession(sessionId, usuarioAtual.exigir().getId()));
     }
 
     @DeleteMapping("/history/{sessionId}")
     public ResponseEntity<Void> deleteSession(@PathVariable Long sessionId) {
-        finBotService.deleteSession(sessionId);
+        finBotService.deleteSession(sessionId, usuarioAtual.exigir().getId());
         return ResponseEntity.noContent().build();
-    }
-
-    private Long getUserIdFromRequest(HttpServletRequest request) {
-        String header = request.getHeader("Authorization");
-        if (header == null || !header.startsWith("Bearer ")) {
-            throw new RuntimeException("Token JWT ausente ou inválido");
-        }
-        String token = header.substring(7);
-        String email = jwtUtil.extrairEmail(token);
-        Perfil perfil = perfilRepository.findByEmail(email)
-                .orElseThrow(() -> new RuntimeException("Usuário não encontrado: " + email));
-        return perfil.getId();
     }
 }

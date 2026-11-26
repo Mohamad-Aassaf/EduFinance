@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import { Bot, X, Loader2, Zap, Eye } from "lucide-react";
 import { api } from "../api";
+import Markdown from "./Markdown";
 import { isMotionEnabled } from "../motion";
 
 const RAIO_LUZ = 110;
@@ -103,6 +104,7 @@ export default function FinBotInspector() {
   const [loading, setLoading] = useState(false);
 
   const [result, setResult] = useState("");
+  const [modelo, setModelo] = useState("");
 
   const [targetInfo, setTargetInfo] = useState("");
 
@@ -144,11 +146,13 @@ export default function FinBotInspector() {
       `Seja conciso (no máximo 3 parágrafos curtos).`;
 
     try {
+      // Temporária: explicações do Inspetor não viram conversas no histórico
       const resposta = await api.post("/api/finbot/chat", {
-        model: "llama3.2:1b",
         message: prompt,
+        temporary: true,
       });
       setResult(resposta.reply);
+      setModelo(resposta.model || "");
     } catch (err) {
       setResult(
         "❌ Não consegui explicar agora. Verifique se o Ollama está rodando (`ollama serve`)."
@@ -347,17 +351,9 @@ export default function FinBotInspector() {
                 </p>
               </div>
             ) : result ? (
-              <div
-                className="bot-message text-sm leading-relaxed text-slate-700 dark:text-slate-200"
-                dangerouslySetInnerHTML={{
-                  __html: result
-                    .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
-                    .replace(/\*(.+?)\*/g, "<em>$1</em>")
-                    .replace(/^[-•] (.+)$/gm, "<li>$1</li>")
-                    .replace(/(<li>[\s\S]*?<\/li>)/g, "<ul>$1</ul>")
-                    .replace(/\n\n/g, "<br/><br/>")
-                    .replace(/\n/g, "<br/>"),
-                }}
+              <Markdown
+                content={result}
+                className="text-sm leading-relaxed text-slate-700 dark:text-slate-200"
               />
             ) : null}
           </div>
@@ -366,7 +362,7 @@ export default function FinBotInspector() {
             <div className="px-4 py-2 border-t border-slate-100 dark:border-slate-700/30 flex items-center gap-2">
               <Zap className="w-3.5 h-3.5 text-[#F97316]" />
               <span className="text-[10px] text-slate-400 dark:text-slate-500">
-                Powered by Ollama · llama3.2:1b
+                Powered by Ollama{modelo ? ` · ${modelo}` : ""}
               </span>
             </div>
           )}

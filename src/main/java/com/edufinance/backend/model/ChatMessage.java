@@ -28,6 +28,12 @@ public class ChatMessage {
     @Column(columnDefinition = "TEXT")
     private String sources;
 
+    @Column(columnDefinition = "TEXT")
+    private String warning;
+
+    // 1 = útil, -1 = não útil, null = sem avaliação
+    private Integer feedback;
+
     @Column(name = "created_at")
     private LocalDateTime createdAt = LocalDateTime.now();
 
@@ -57,6 +63,12 @@ public class ChatMessage {
 
     public String getSources() { return sources; }
     public void setSources(String sources) { this.sources = sources; }
+
+    public String getWarning() { return warning; }
+    public void setWarning(String warning) { this.warning = warning; }
+
+    public Integer getFeedback() { return feedback; }
+    public void setFeedback(Integer feedback) { this.feedback = feedback; }
 
     public LocalDateTime getCreatedAt() { return createdAt; }
     public void setCreatedAt(LocalDateTime createdAt) { this.createdAt = createdAt; }

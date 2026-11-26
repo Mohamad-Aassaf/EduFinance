@@ -1,5 +1,6 @@
 package com.edufinance.backend.config;
 
+import jakarta.servlet.DispatcherType;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -33,6 +34,10 @@ public class SecurityConfig {
             .csrf(AbstractHttpConfigurer::disable)
             .cors(cors -> cors.configurationSource(corsConfigurationSource()))
             .authorizeHttpRequests(auth -> auth
+                // O fim de um stream (SSE do FinBot) e as páginas de erro são despachos internos
+                // sem o token; a requisição original já passou pela autorização. Sem isso, um
+                // erro 400 chegava ao navegador como 403.
+                .dispatcherTypeMatchers(DispatcherType.ASYNC, DispatcherType.ERROR).permitAll()
                 .requestMatchers("/api/auth/**").permitAll()
                 // Fotos abrem em <img>, que não envia o token
                 .requestMatchers(HttpMethod.GET, "/api/perfis/*/foto").permitAll()

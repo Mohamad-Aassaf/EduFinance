@@ -1,30 +1,10 @@
 import { useState, useRef, useEffect, useCallback } from "react";
-import { Send, Bot, User, Sparkles, ChevronDown, Plus, Trash2, Clock, X, MessageSquare, Lock, Globe, FileText } from "lucide-react";
+import {
+  Send, Bot, User, Sparkles, ChevronDown, Plus, Trash2, Clock, MessageSquare, Lock, Globe, FileText,
+  Copy, Check, ThumbsUp, ThumbsDown, RefreshCw, Square, CircleAlert, TriangleAlert, RotateCcw,
+} from "lucide-react";
 import { api } from "../api";
-
-function BotMessage({ content }) {
-  const html = content
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
-    .replace(/\*(.+?)\*/g, "<em>$1</em>")
-    .replace(/`(.+?)`/g, "<code>$1</code>")
-    .replace(/^### (.+)$/gm, "<h3>$1</h3>")
-    .replace(/^## (.+)$/gm, "<h2>$1</h2>")
-    .replace(/^# (.+)$/gm, "<h1>$1</h1>")
-    .replace(/^[-•] (.+)$/gm, "<li>$1</li>")
-    .replace(/(<li>.*<\/li>)/gs, "<ul>$1</ul>")
-    .replace(/\n\n/g, "</p><p>")
-    .replace(/\n/g, "<br/>");
-
-  return (
-    <div
-      className="bot-message text-sm md:text-xs leading-relaxed text-slate-700"
-      dangerouslySetInnerHTML={{ __html: `<p>${html}</p>` }}
-    />
-  );
-}
+import Markdown from "./Markdown";
 
 const MODES = [
   {
@@ -134,26 +114,145 @@ function MessageSources({ mode, sources }) {
   );
 }
 
-function TypingIndicator({ model, mode }) {
-  const label = MODES.find((m) => m.id === mode)?.loading;
+function TypingDots({ label }) {
   return (
-    <div className="flex gap-2 md:gap-3 animate-fade-in">
-      <div className="hidden sm:flex w-8 h-8 rounded-full bg-indigo-100 text-indigo-600 items-center justify-center shrink-0 border border-indigo-200">
-        <Bot className="w-4 h-4" />
+    <div className="flex items-center gap-2">
+      <div className="flex gap-1 items-center">
+        <div className="typing-dot"></div>
+        <div className="typing-dot"></div>
+        <div className="typing-dot"></div>
       </div>
-      <div className="bg-white border border-slate-100 px-4 py-3 rounded-sm rounded-bl-none shadow-sm flex items-center gap-2">
-        <div className="flex gap-1 items-center">
-          <div className="typing-dot"></div>
-          <div className="typing-dot"></div>
-          <div className="typing-dot"></div>
-        </div>
-        <span className="text-xs text-slate-400 font-medium ml-1">{label ? `${label} · ${model}` : model}</span>
-      </div>
+      {label && <span className="text-xs text-slate-400 font-medium ml-1">{label}</span>}
     </div>
   );
 }
 
-function ModelSelector({ models, selectedModel, onSelect }) {
+function ActionButton({ onClick, title, active, children }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      title={title}
+      aria-label={title}
+      aria-pressed={active}
+      className={`p-1.5 rounded-sm transition ${active
+        ? "text-indigo-600 bg-indigo-50"
+        : "text-slate-400 hover:text-slate-600 hover:bg-slate-100"
+        }`}
+    >
+      {children}
+    </button>
+  );
+}
+
+function MessageActions({ message, isLast, disabled, onFeedback, onRegenerate }) {
+  const [copied, setCopied] = useState(false);
+
+  async function copiar() {
+    try {
+      await navigator.clipboard.writeText(message.content);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      // navegador sem permissão para a área de transferência
+    }
+  }
+
+  return (
+    <div className="flex items-center gap-0.5 mt-2 -ml-1.5">
+      <ActionButton onClick={copiar} title={copied ? "Copiado" : "Copiar resposta"}>
+        {copied ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
+      </ActionButton>
+      {message.id && (
+        <>
+          <ActionButton
+            onClick={() => onFeedback(message, message.feedback === 1 ? null : 1)}
+            title="Resposta útil"
+            active={message.feedback === 1}
+          >
+            <ThumbsUp className="w-3.5 h-3.5" />
+          </ActionButton>
+          <ActionButton
+            onClick={() => onFeedback(message, message.feedback === -1 ? null : -1)}
+            title="Resposta não ajudou"
+            active={message.feedback === -1}
+          >
+            <ThumbsDown className="w-3.5 h-3.5" />
+          </ActionButton>
+        </>
+      )}
+      {isLast && message.id && !disabled && (
+        <ActionButton onClick={onRegenerate} title="Gerar outra resposta">
+          <RefreshCw className="w-3.5 h-3.5" />
+        </ActionButton>
+      )}
+    </div>
+  );
+}
+
+function BotBubble({ message, isLast, disabled, onFeedback, onRegenerate, onRetry }) {
+  const loadingLabel = MODES.find((m) => m.id === message.mode)?.loading;
+  const waiting = message.streaming && !message.content;
+  return (
+    <>
+      {message.warning && (
+        <p className="flex items-start gap-1.5 mb-2 text-[11px] font-medium text-amber-700 bg-amber-50 border border-amber-100 rounded-sm px-2 py-1">
+          <TriangleAlert className="w-3.5 h-3.5 shrink-0 mt-px" />
+          {message.warning}
+        </p>
+      )}
+
+      {waiting ? (
+        <TypingDots label={loadingLabel ? `${loadingLabel} · ${message.model || ""}` : message.model} />
+      ) : (
+        message.content && (
+          <Markdown
+            content={message.content}
+            sources={message.sources}
+            className={`text-sm md:text-xs leading-relaxed text-slate-700 ${message.streaming ? "is-streaming" : ""}`}
+          />
+        )
+      )}
+
+      {message.interrupted && (
+        <p className="mt-2 text-[11px] font-medium text-slate-400 italic">
+          Resposta interrompida. Ela não foi salva no histórico.
+        </p>
+      )}
+
+      {message.error && (
+        <div className="flex flex-wrap items-center gap-2 mt-1 text-xs font-medium text-red-600">
+          <CircleAlert className="w-3.5 h-3.5 shrink-0" />
+          <span className="min-w-0">{message.error}</span>
+          {onRetry && !disabled && (
+            <button
+              type="button"
+              onClick={onRetry}
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-sm border border-red-200 hover:bg-red-50 transition"
+            >
+              <RotateCcw className="w-3 h-3" />
+              Tentar de novo
+            </button>
+          )}
+        </div>
+      )}
+
+      {!message.streaming && <MessageSources mode={message.mode} sources={message.sources || []} />}
+
+      {!message.streaming && !message.error && message.content && (
+        <MessageActions
+          message={message}
+          isLast={isLast}
+          disabled={disabled}
+          onFeedback={onFeedback}
+          onRegenerate={onRegenerate}
+        />
+      )}
+    </>
+  );
+}
+
+function ModelSelector({ models, selectedModel, onSelect, disabled }) {
   const [open, setOpen] = useState(false);
   const ref = useRef(null);
 
@@ -171,8 +270,9 @@ function ModelSelector({ models, selectedModel, onSelect }) {
     <div className="relative" ref={ref}>
       <button
         onClick={() => setOpen((o) => !o)}
-        className="flex items-center gap-2 px-3 py-1.5 bg-white border border-slate-200 rounded-sm text-xs font-semibold text-slate-700 hover:border-blue-400 hover:text-blue-700 transition shadow-sm"
-        data-finbot-context="Seletor de modelo de IA do Professor FinBot. Permite escolher entre 3 modelos Ollama instalados localmente: llama3.2:1b (mais rápido), mistral:7b (melhor qualidade em português) e gemma4:12b (Google, máxima qualidade). Todos rodam localmente; só o modo Aberto envia a pergunta a um buscador da web."
+        disabled={disabled}
+        className="flex items-center gap-2 px-3 py-1.5 bg-white border border-slate-200 rounded-sm text-xs font-semibold text-slate-700 hover:border-blue-400 hover:text-blue-700 transition shadow-sm disabled:opacity-60"
+        data-finbot-context="Seletor de modelo de IA do Professor FinBot. Permite escolher entre os modelos Ollama instalados no servidor: mistral:7b (recomendado, melhor qualidade em português), gemma4:12b (Google, máxima qualidade) e llama3.2:1b (mais rápido, mas erra mais). Todos rodam localmente; só o modo Aberto envia a pergunta a um buscador da web."
       >
         <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0"></span>
         <span className="truncate max-w-[9rem] sm:max-w-none">{current?.name || selectedModel}</span>
@@ -186,32 +286,41 @@ function ModelSelector({ models, selectedModel, onSelect }) {
               Selecionar Modelo
             </p>
           </div>
-          {models.map((m) => (
-            <button
-              key={m.id}
-              onClick={() => { onSelect(m.id); setOpen(false); }}
-              className={`w-full text-left px-4 py-3 flex items-start gap-3 transition hover:bg-slate-50 ${m.id === selectedModel ? "bg-blue-50/60" : ""
-                }`}
-            >
-              <div className="flex-1 min-w-0">
-                <div className="flex items-center gap-2 mb-0.5">
-                  <span className="text-xs font-bold text-slate-800">{m.name}</span>
-                  {m.badge && (
-                    <span className="text-[9px] font-bold px-1.5 py-0.5 bg-indigo-100 text-indigo-700 rounded-full">
-                      {m.badge}
-                    </span>
-                  )}
-                  {m.id === selectedModel && (
-                    <span className="text-[9px] font-bold px-1.5 py-0.5 bg-emerald-100 text-emerald-700 rounded-full">
-                      ativo
-                    </span>
-                  )}
+          {models.map((m) => {
+            const instalado = m.installed !== false;
+            return (
+              <button
+                key={m.id}
+                disabled={!instalado}
+                onClick={() => { onSelect(m.id); setOpen(false); }}
+                className={`w-full text-left px-4 py-3 flex items-start gap-3 transition enabled:hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed ${m.id === selectedModel ? "bg-blue-50/60" : ""
+                  }`}
+              >
+                <div className="flex-1 min-w-0">
+                  <div className="flex flex-wrap items-center gap-2 mb-0.5">
+                    <span className="text-xs font-bold text-slate-800">{m.name}</span>
+                    {m.badge && (
+                      <span className="text-[9px] font-bold px-1.5 py-0.5 bg-indigo-100 text-indigo-700 rounded-full">
+                        {m.badge}
+                      </span>
+                    )}
+                    {m.id === selectedModel && (
+                      <span className="text-[9px] font-bold px-1.5 py-0.5 bg-emerald-100 text-emerald-700 rounded-full">
+                        ativo
+                      </span>
+                    )}
+                    {!instalado && (
+                      <span className="text-[9px] font-bold px-1.5 py-0.5 bg-slate-100 text-slate-500 rounded-full">
+                        não instalado
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-[10px] text-slate-500">{m.description}</p>
+                  <p className="text-[10px] text-slate-400 font-medium mt-0.5">{m.size}</p>
                 </div>
-                <p className="text-[10px] text-slate-500">{m.description}</p>
-                <p className="text-[10px] text-slate-400 font-medium mt-0.5">{m.size}</p>
-              </div>
-            </button>
-          ))}
+              </button>
+            );
+          })}
         </div>
       )}
     </div>
@@ -273,14 +382,45 @@ const SUGGESTIONS = [
   "Como diversificar minha carteira com pouco dinheiro?",
 ];
 
+const FALLBACK_MODELS = [
+  { id: "mistral:7b", name: "Mistral 7B", size: "4.4 GB", description: "Melhor PT-BR", badge: "🌟 Recomendado", default: true },
+  { id: "gemma4:12b", name: "Gemma 4 12B", size: "7.6 GB", description: "Google avançado", badge: "🔬 Avançado" },
+  { id: "llama3.2:1b", name: "Llama 3.2 1B", size: "1.3 GB", description: "Mais rápido", badge: "⚡ Rápido" },
+];
+
+const MODEL_KEY = "edufinance-finbot-model";
+const MAX_INPUT_HEIGHT = 160;
+
+function lerStorage(chave) {
+  try {
+    return localStorage.getItem(chave);
+  } catch {
+    return null;
+  }
+}
+
+function gravarStorage(chave, valor) {
+  try {
+    localStorage.setItem(chave, valor);
+  } catch {
+    // armazenamento bloqueado: a preferência só não é lembrada
+  }
+}
+
+function escolherModelo(models) {
+  const instalados = models.filter((m) => m.installed !== false);
+  const salvo = instalados.find((m) => m.id === lerStorage(MODEL_KEY));
+  return (salvo || instalados.find((m) => m.default) || instalados[0] || models[0])?.id;
+}
+
 export default function FinBot() {
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [models, setModels] = useState([]);
-  const [selectedModel, setSelectedModel] = useState("llama3.2:1b");
+  const [selectedModel, setSelectedModel] = useState("mistral:7b");
   const [mode, setMode] = useState(() => {
-    const saved = localStorage.getItem("edufinance-finbot-mode");
+    const saved = lerStorage("edufinance-finbot-mode");
     return MODES.some((m) => m.id === saved) ? saved : "closed";
   });
   const [sessions, setSessions] = useState([]);
@@ -288,33 +428,47 @@ export default function FinBot() {
   const isMobile = () => window.matchMedia("(max-width: 767px)").matches;
   const [showHistory, setShowHistory] = useState(() => !isMobile());
   const chatEndRef = useRef(null);
+  const inputRef = useRef(null);
+  const abortRef = useRef(null);
 
   useEffect(() => {
     loadModels();
     loadSessions();
+    return () => abortRef.current?.abort();
   }, []);
 
   useEffect(() => {
-    chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    chatEndRef.current?.scrollIntoView({ behavior: isLoading ? "auto" : "smooth", block: "end" });
   }, [messages, isLoading]);
 
   useEffect(() => {
-    localStorage.setItem("edufinance-finbot-mode", mode);
+    gravarStorage("edufinance-finbot-mode", mode);
   }, [mode]);
 
+  // Caixa de texto cresce com o conteúdo até um limite
+  useEffect(() => {
+    const el = inputRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, MAX_INPUT_HEIGHT)}px`;
+  }, [input]);
+
   async function loadModels() {
+    let data;
     try {
-      const data = await api.get("/api/finbot/models");
-      setModels(data);
-      if (data.length > 0) setSelectedModel(data[0].id);
+      data = await api.get("/api/finbot/models");
     } catch (err) {
       console.error("Erro ao carregar modelos:", err);
-      setModels([
-        { id: "llama3.2:1b", name: "Llama 3.2 1B", size: "1.3 GB", description: "Mais rápido", badge: "⚡ Rápido" },
-        { id: "mistral:7b", name: "Mistral 7B", size: "4.4 GB", description: "Melhor PT-BR", badge: "🌟 Recomendado" },
-        { id: "gemma4:12b", name: "Gemma 4 12B", size: "7.6 GB", description: "Google avançado", badge: "🔬 Avançado" },
-      ]);
+      data = FALLBACK_MODELS;
     }
+    setModels(data);
+    const escolhido = escolherModelo(data);
+    if (escolhido) setSelectedModel(escolhido);
+  }
+
+  function handleSelectModel(id) {
+    setSelectedModel(id);
+    gravarStorage(MODEL_KEY, id);
   }
 
   async function loadSessions() {
@@ -330,9 +484,12 @@ export default function FinBot() {
     try {
       const msgs = await api.get(`/api/finbot/history/${sessionId}/messages`);
       setMessages(msgs.map((m) => ({
+        id: m.id,
         role: m.role,
         content: m.content,
         mode: m.mode,
+        warning: m.warning,
+        feedback: m.feedback,
         sources: parseSources(m.sources),
       })));
       setActiveSessionId(sessionId);
@@ -342,11 +499,13 @@ export default function FinBot() {
   }
 
   function handleSelectSession(sessionId) {
+    if (isLoading) return;
     if (isMobile()) setShowHistory(false);
     loadSessionMessages(sessionId);
   }
 
   function handleNewChat() {
+    abortRef.current?.abort();
     setMessages([]);
     setActiveSessionId(null);
     if (isMobile()) setShowHistory(false);
@@ -362,47 +521,106 @@ export default function FinBot() {
     }
   }
 
-  const handleSend = useCallback(async (text) => {
-    const trimmed = text.trim();
-    if (!trimmed || isLoading) return;
+  const gerar = useCallback(async ({ texto, regenerar = false }) => {
+    if (isLoading) return;
+    const pergunta = texto?.trim();
+    if (!regenerar && !pergunta) return;
 
-    setMessages((prev) => [...prev, { role: "user", content: trimmed }]);
-    setInput("");
+    const controller = new AbortController();
+    abortRef.current = controller;
     setIsLoading(true);
+    setInput("");
 
-    try {
-      const result = await api.post("/api/finbot/chat", {
-        sessionId: activeSessionId,
-        model: selectedModel,
-        message: trimmed,
-        mode,
+    const placeholder = { role: "assistant", content: "", streaming: true, mode, model: selectedModel, sources: [] };
+    setMessages((prev) => {
+      const base = regenerar && prev.at(-1)?.role === "assistant" ? prev.slice(0, -1) : prev;
+      return regenerar
+        ? [...base, placeholder]
+        : [...base, { role: "user", content: pergunta }, placeholder];
+    });
+
+    // Atualiza a resposta que está sendo gerada (sempre a última da lista)
+    const atualizar = (fn) =>
+      setMessages((prev) => {
+        if (prev.length === 0) return prev;
+        const copia = [...prev];
+        copia[copia.length - 1] = fn(copia[copia.length - 1]);
+        return copia;
       });
 
-      setMessages((prev) => [
-        ...prev,
-        { role: "assistant", content: result.reply, mode: result.mode, sources: parseSources(result.sources) },
-      ]);
-
-      if (!activeSessionId) {
-        setActiveSessionId(result.sessionId);
-        loadSessions();
-      }
+    try {
+      await api.stream(
+        "/api/finbot/chat/stream",
+        { sessionId: activeSessionId, model: selectedModel, message: pergunta, mode, regenerate: regenerar },
+        {
+          signal: controller.signal,
+          onEvent: (nome, dados) => {
+            if (nome === "meta") {
+              atualizar((m) => ({ ...m, mode: dados.mode, model: dados.model, sources: dados.sources || [], warning: dados.warning }));
+            } else if (nome === "token") {
+              atualizar((m) => ({ ...m, content: m.content + dados.t }));
+            } else if (nome === "done") {
+              setMessages((prev) => {
+                const copia = [...prev];
+                copia[copia.length - 1] = { ...copia[copia.length - 1], id: dados.messageId, streaming: false };
+                const pergunta = copia[copia.length - 2];
+                if (dados.userMessageId && pergunta?.role === "user") {
+                  copia[copia.length - 2] = { ...pergunta, id: dados.userMessageId };
+                }
+                return copia;
+              });
+              if (dados.sessionId) setActiveSessionId(dados.sessionId);
+              loadSessions();
+            } else if (nome === "error") {
+              throw new Error(dados.message || "Não consegui gerar a resposta.");
+            }
+          },
+        }
+      );
+      atualizar((m) => (m.streaming ? { ...m, streaming: false } : m));
     } catch (err) {
-      setMessages((prev) => [
-        ...prev,
-        { role: "assistant", content: `❌ Erro ao processar sua pergunta: ${err.message}` },
-      ]);
+      if (err.name === "AbortError") {
+        atualizar((m) => ({ ...m, streaming: false, interrupted: true }));
+      } else {
+        atualizar((m) => ({
+          ...m,
+          streaming: false,
+          error: err.message || "Não consegui gerar a resposta.",
+          retry: { texto: pergunta, regenerar },
+        }));
+      }
     } finally {
+      abortRef.current = null;
       setIsLoading(false);
     }
   }, [isLoading, activeSessionId, selectedModel, mode]);
 
+  function handleRetry(retry) {
+    // A pergunta que falhou não foi salva: sai da tela e é enviada de novo
+    setMessages((prev) => prev.slice(0, retry.regenerar ? -1 : -2));
+    gerar(retry);
+  }
+
+  async function handleFeedback(message, value) {
+    const aplicar = (feedback) =>
+      setMessages((prev) => prev.map((m) => (m.id === message.id ? { ...m, feedback } : m)));
+    aplicar(value);
+    try {
+      await api.post(`/api/finbot/messages/${message.id}/feedback`, { value });
+    } catch (err) {
+      console.error("Erro ao salvar avaliação:", err);
+      aplicar(message.feedback);
+    }
+  }
+
   const handleKeyDown = (e) => {
-    if (e.key === "Enter" && !e.shiftKey) {
+    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
-      handleSend(input);
+      gerar({ texto: input });
     }
   };
+
+  const lastIndex = messages.length - 1;
 
   return (
     <div className="relative flex h-full animate-fade-in">
@@ -450,7 +668,8 @@ export default function FinBot() {
               <ModelSelector
                 models={models}
                 selectedModel={selectedModel}
-                onSelect={setSelectedModel}
+                onSelect={handleSelectModel}
+                disabled={isLoading}
               />
             )}
           </div>
@@ -472,7 +691,7 @@ export default function FinBot() {
                 {SUGGESTIONS.map((s, idx) => (
                   <button
                     key={idx}
-                    onClick={() => handleSend(s)}
+                    onClick={() => gerar({ texto: s })}
                     className="text-left text-xs font-semibold p-3.5 border border-slate-100 hover:border-indigo-200 rounded-sm hover:bg-indigo-50 text-slate-600 hover:text-indigo-700 transition"
                   >
                     {s}
@@ -492,12 +711,22 @@ export default function FinBot() {
                   )}
                   <div
                     className={`min-w-0 max-w-[92%] sm:max-w-[78%] rounded-sm px-3.5 md:px-4 py-3 break-words ${!isBot
-                      ? "bg-indigo-600 text-white text-sm md:text-xs font-semibold rounded-br-none shadow-sm"
+                      ? "bg-indigo-600 text-white text-sm md:text-xs font-semibold rounded-br-none shadow-sm whitespace-pre-wrap"
                       : "bg-white border border-slate-100 rounded-bl-none shadow-sm"
                       }`}
                   >
-                    {isBot ? <BotMessage content={m.content} /> : m.content}
-                    {isBot && <MessageSources mode={m.mode} sources={m.sources || []} />}
+                    {isBot ? (
+                      <BotBubble
+                        message={m}
+                        isLast={idx === lastIndex}
+                        disabled={isLoading}
+                        onFeedback={handleFeedback}
+                        onRegenerate={() => gerar({ regenerar: true })}
+                        onRetry={m.retry && idx === lastIndex ? () => handleRetry(m.retry) : null}
+                      />
+                    ) : (
+                      m.content
+                    )}
                   </div>
                   {!isBot && (
                     <div className="hidden sm:flex w-8 h-8 rounded-full bg-emerald-100 text-emerald-600 items-center justify-center shrink-0 border border-emerald-200">
@@ -509,33 +738,45 @@ export default function FinBot() {
             })
           )}
 
-          {isLoading && <TypingIndicator model={selectedModel} mode={mode} />}
           <div ref={chatEndRef} />
         </div>
 
         <div className="bg-white border-t border-slate-100 px-3 md:px-6 py-3 md:py-4 shrink-0 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
           <ModeToggle mode={mode} onChange={setMode} disabled={isLoading} />
           <form
-            onSubmit={(e) => { e.preventDefault(); handleSend(input); }}
-            className="flex gap-2"
+            onSubmit={(e) => { e.preventDefault(); gerar({ texto: input }); }}
+            className="flex items-end gap-2"
           >
-            <input
-              type="text"
-              placeholder="Pergunte sobre finanças..."
+            <textarea
+              ref={inputRef}
+              rows={1}
+              placeholder="Pergunte sobre finanças... (Shift+Enter para nova linha)"
               value={input}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={handleKeyDown}
               disabled={isLoading}
-              className="flex-1 min-w-0 px-4 py-2.5 border border-slate-200 rounded-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-400 text-xs font-medium text-slate-800 placeholder:text-slate-400 bg-slate-50 transition"
+              className="flex-1 min-w-0 resize-none px-4 py-2.5 border border-slate-200 rounded-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-400 text-xs font-medium leading-relaxed text-slate-800 placeholder:text-slate-400 bg-slate-50 transition"
             />
-            <button
-              type="submit"
-              disabled={isLoading || !input.trim()}
-              aria-label="Enviar mensagem"
-              className="bg-indigo-600 hover:bg-indigo-700 disabled:opacity-40 text-white px-3.5 rounded-sm transition shadow-sm shrink-0"
-            >
-              <Send className="w-4 h-4" />
-            </button>
+            {isLoading ? (
+              <button
+                type="button"
+                onClick={() => abortRef.current?.abort()}
+                aria-label="Parar resposta"
+                title="Parar resposta"
+                className="h-[38px] bg-slate-700 hover:bg-slate-800 text-white px-3.5 rounded-sm transition shadow-sm shrink-0"
+              >
+                <Square className="w-4 h-4 fill-current" />
+              </button>
+            ) : (
+              <button
+                type="submit"
+                disabled={!input.trim()}
+                aria-label="Enviar mensagem"
+                className="h-[38px] bg-indigo-600 hover:bg-indigo-700 disabled:opacity-40 text-white px-3.5 rounded-sm transition shadow-sm shrink-0"
+              >
+                <Send className="w-4 h-4" />
+              </button>
+            )}
           </form>
         </div>
       </div>
